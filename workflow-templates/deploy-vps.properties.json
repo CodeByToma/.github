@@ -1,0 +1,6 @@
+{
+  "name": "Deploy VPS",
+  "description": "Déploie l'application sur le VPS CodeByToma (build Docker dans GitHub Actions, push ghcr.io, déploiement SSH).",
+  "iconName": "octicon-rocket",
+  "categories": ["Deployment", "Docker"]
+}

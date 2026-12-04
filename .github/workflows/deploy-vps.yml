@@ -1,0 +1,102 @@
+# Workflow réutilisable : build Docker → ghcr.io → déploiement SSH sur le VPS.
+# Les projets de l'organisation l'appellent avec workflow_call + secrets: inherit.
+# Rien n'est compilé sur le serveur ; le VPS tire seulement l'image déjà construite.
+name: Deploy VPS
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        description: Nom du dossier de l'app dans /opt sur le VPS
+        required: true
+        type: string
+      build_args:
+        description: Arguments de build Docker (texte multi-lignes pour docker/build-push-action)
+        required: false
+        type: string
+        default: ""
+      dockerfile:
+        description: Chemin du Dockerfile à utiliser
+        required: false
+        type: string
+        default: Dockerfile
+    secrets:
+      VPS_HOST:
+        description: Adresse IP ou hostname du VPS
+        required: true
+      VPS_USER:
+        description: Utilisateur SSH sur le VPS
+        required: true
+      VPS_SSH_KEY:
+        description: Clé privée SSH dédiée au déploiement
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+# Un seul déploiement à la fois par dépôt : un nouveau run annule celui en cours.
+concurrency:
+  group: deploy-vps-${{ github.repository }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Nom d'image en minuscules
+        # ghcr.io refuse les majuscules dans le chemin d'image.
+        run: |
+          echo "IMAGE_NAME=${{ env.REGISTRY }}/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ inputs.dockerfile }}
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:latest
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          build-args: ${{ inputs.build_args }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Copy compose + scripts to VPS
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "docker-compose.prod.yml,deploy/scripts"
+          target: /opt/${{ inputs.app_name }}/
+
+      - name: Deploy on VPS over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd /opt/${{ inputs.app_name }}
+            chmod +x deploy/scripts/*.sh
+            # Le VPS est déjà connecté à ghcr.io (sudo docker login fait une fois à la main).
+            # Ne jamais mettre de token dans cette commande (historique / logs).
+            sudo /opt/${{ inputs.app_name }}/deploy/scripts/remote-deploy.sh

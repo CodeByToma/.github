@@ -1,0 +1,15 @@
+# Modèle proposé dans l'onglet Actions des dépôts de l'organisation.
+# Appelle le workflow réutilisable central : build → ghcr.io → déploiement VPS.
+name: Deploy VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    uses: CodeByToma/.github/.github/workflows/deploy-vps.yml@main
+    with:
+      app_name: ${{ github.event.repository.name }}
+    secrets: inherit
