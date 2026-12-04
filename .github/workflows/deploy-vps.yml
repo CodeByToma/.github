@@ -10,6 +10,7 @@ on:
         description: Nom du dossier de l'app dans /opt sur le VPS
         required: true
         type: string
+      # Ne JAMAIS mettre de secret ici : tout ce qui est passé au build reste lisible dans l'image publique.
       build_args:
         description: Arguments de build Docker (texte multi-lignes pour docker/build-push-action)
         required: false
@@ -45,6 +46,7 @@ env:
 
 jobs:
   build-and-deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -79,7 +81,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Copy compose + scripts to VPS
-        uses: appleboy/scp-action@v1
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
@@ -88,7 +90,7 @@ jobs:
           target: /opt/${{ inputs.app_name }}/
 
       - name: Deploy on VPS over SSH
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
